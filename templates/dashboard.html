@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>FIX Message Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <script src="https://cdn.socket.io/4.7.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+    <style>
+        .msg-D { background: #e3f2fd; }
+        .msg-F { background: #fff3cd; }
+        .msg-G { background: #d1e7dd; }
+        .msg-8 { background: #f8d7da; }
+        .msg-row { transition: background 0.3s, box-shadow 0.3s, opacity 0.5s; cursor: pointer; }
+        .msg-row:hover { box-shadow: 0 2px 12px rgba(33,150,243,0.08); background: #f1f8ff !important; }
+        .fade-in-row { opacity: 0; animation: fadeInRow 0.8s forwards; }
+        @keyframes fadeInRow { to { opacity: 1; } }
+        #toast-container { position: fixed; top: 1rem; right: 1rem; z-index: 9999; }
+        .toast-animate { opacity: 0; transform: translateY(-20px); animation: toastIn 0.6s forwards; }
+        @keyframes toastIn { to { opacity: 1; transform: translateY(0); } }
+        pre.json { background: #f8f9fa; padding: 1em; border-radius: 6px; }
+        pre.raw { background: #212529; color: #fff; padding: 1em; border-radius: 6px; }
+        body.dark-mode { background: #181a1b !important; color: #e0e0e0; }
+        .dark-mode .card, .dark-mode .modal-content { background: #23272b; color: #e0e0e0; }
+        .dark-mode .table { color: #e0e0e0; }
+        .dark-mode .table-striped > tbody > tr:nth-of-type(odd) { background-color: #23272b; }
+        .dark-mode .table-hover tbody tr:hover { background-color: #2c3035; }
+        .dark-mode .bg-dark, .dark-mode .bg-primary, .dark-mode .bg-info, .dark-mode .bg-secondary { background-color: #23272b !important; }
+        .dark-mode .btn-outline-primary { color: #e0e0e0; border-color: #e0e0e0; }
+        .dark-mode .btn-outline-primary:hover { background: #23272b; color: #fff; }
+        .dark-mode .form-control { background: #23272b; color: #e0e0e0; border-color: #444; }
+        .dark-mode .form-control:focus { background: #23272b; color: #fff; }
+        .dark-mode .modal-content { background: #23272b; }
+        .dark-mode .alert { background: #23272b; color: #e0e0e0; border-color: #444; }
+        .dark-mode .bg-light { background: #181a1b !important; }
+        .dark-mode .text-dark { color: #e0e0e0 !important; }
+        .dark-mode .bg-danger, .dark-mode .bg-warning, .dark-mode .bg-success, .dark-mode .bg-info, .dark-mode .bg-primary, .dark-mode .bg-secondary { color: #fff !important; }
+        .card { border-radius: 1rem !important; }
+        .table thead th { position: sticky; top: 0; background: #23272b; z-index: 2; }
+        .table-striped > tbody > tr:nth-of-type(odd) { background-color: #f8f9fa; }
+        .dark-mode .table-striped > tbody > tr:nth-of-type(odd) { background-color: #23272b; }
+        .table-hover tbody tr:hover { box-shadow: 0 2px 12px rgba(33,150,243,0.12); background: #e3f2fd !important; }
+        .dark-mode .table-hover tbody tr:hover { background: #2c3035 !important; }
+        .table th, .table td { padding: 0.55rem 0.75rem; vertical-align: middle; }
+        .table th.table-primary, .table td.table-primary { background: #e3f2fd !important; color: #0d6efd; }
+        .fw-bold { font-weight: bold !important; }
+        @media (max-width: 900px) {
+            .table th, .table td { font-size: 0.95rem; padding: 0.4rem 0.5rem; }
+        }
+    </style>
+</head>
+<body class="bg-light">
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-2">
+        <div>
+            <h1 class="mb-0" style="font-weight:900; letter-spacing:1px; font-size:2.7rem;">
+                <span style="color:#007bff;">FIX-Pilot</span> <span style="font-size:1.5rem; color:#333;">Dashboard</span>
+            </h1>
+            <div id="welcome-animated" style="font-size:1.2rem; color:#555; font-weight:500; margin-top:0.3em;">
+                <span class="animated-welcome">Welcome to your real-time FIX message analytics hub! 🚀<span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></span>
+            </div>
+        </div>
+        <div class="d-flex align-items-center">
+            <button id="themeToggle" class="btn btn-outline-secondary btn-sm me-2">🌙</button>
+            <span class="me-2" style="font-size:1.1rem;display:flex;align-items:center;gap:0.3em;">
+                <span style="font-size:1.3em;">👤</span>
+                Hello, <b class="username-animated" style="color:#007bff; font-weight:700; letter-spacing:0.5px;">{{ user.name or user.username }}</b>
+            </span>
+            <style>
+            @keyframes usernamePulse { 0%,100%{color:#007bff;} 50%{color:#0056b3;} }
+            .username-animated { animation: usernamePulse 1.5s infinite; transition: color 0.3s; }
+            </style>
+            <a href="/logout" class="btn btn-outline-danger btn-sm">Logout</a>
+        </div>
+    </div>
+    <style>
+    @keyframes blinkDots { 0%,100%{opacity:1;} 33%{opacity:0.3;} 66%{opacity:0.7;} }
+    .animated-welcome .dot { animation: blinkDots 1.2s infinite; }
+    .animated-welcome .dot:nth-child(2) { animation-delay: 0.3s; }
+    .animated-welcome .dot:nth-child(3) { animation-delay: 0.6s; }
+    </style>
+    <div class="row mb-4">
+        <div class="col-md-3">
+            <div class="card text-bg-primary mb-3">
+                <div class="card-body">
+                    <h5 class="card-title">Total Messages</h5>
+                    <p class="card-text fs-3">{{ insights.total }}</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-bg-info mb-3">
+                <div class="card-body">
+                    <h5 class="card-title">New Orders</h5>
+                    <p class="card-text fs-3">{{ insights.new }}</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-bg-warning mb-3">
+                <div class="card-body">
+                    <h5 class="card-title">Cancels</h5>
+                    <p class="card-text fs-3">{{ insights.canceled }}</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-2">
+            <div class="card text-bg-success mb-3">
+                <div class="card-body">
+                    <h5 class="card-title">Replaces</h5>
+                    <p class="card-text fs-3">{{ insights.replaced }}</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-bg-danger mb-3">
+                <div class="card-body">
+                    <h5 class="card-title">Execution Reports</h5>
+                    <p class="card-text fs-3">{{ insights.execution_reports }}</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="row mb-4" id="order-analytics">
+        <div class="col-md-3">
+            <div class="card text-bg-info mb-3 animate-fade-in">
+                <div class="card-body">
+                    <h5 class="card-title">Avg Order Size</h5>
+                    <p class="card-text fs-3">{{ insights.avg_order_size }}</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card text-bg-success mb-3 animate-fade-in">
+                <div class="card-body">
+                    <h5 class="card-title">Fill Rate (%)</h5>
+                    <p class="card-text fs-3">{{ insights.fill_rate }}</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="card text-bg-primary mb-3 animate-fade-in">
+                <div class="card-body">
+                    <h5 class="card-title">Top Symbols</h5>
+                    <ul class="list-group list-group-flush">
+                        {% for sym, count in insights.top_symbols %}
+                        <li class="list-group-item d-flex justify-content-between align-items-center">
+                            <span>{{ sym }}</span>
+                            <span class="badge bg-secondary rounded-pill">{{ count }}</span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="row mb-4">
+        <div class="col-md-6">
+            <div class="card mb-3 animate-grow-in">
+                <div class="card-header bg-info text-white">Order Volume Over Time</div>
+                <div class="card-body"><canvas id="orderVolumeChart" height="60"></canvas></div>
+            </div>
+        </div>
+        <div class="col-md-6">
+    
+            <div class="card mb-3 animate-grow-in">
+                <div class="card-header bg-primary text-white">Top Symbols by Orders</div>
+                <div class="card-body"><canvas id="topSymbolsBar" height="60"></canvas></div>
+            </div>
+        </div>
+    </div>
+    <style>
+    .animate-fade-in { opacity: 0; animation: fadeInCard 1s forwards; }
+    .animate-grow-in { transform: scale(0.8); opacity: 0; animation: growInCard 1s forwards; }
+    @keyframes fadeInCard { to { opacity: 1; } }
+    @keyframes growInCard { to { transform: scale(1); opacity: 1; } }
+    </style>
+    <div class="d-flex justify-content-end mb-2">
+        <button class="btn btn-outline-primary" id="exportBtn">Export CSV</button>
+    </div>
+    <div class="d-flex align-items-center mb-2" id="livePriceBar">
+        <span class="me-2">Live Price for:</span>
+        <span class="fw-bold" id="liveSymbol">-</span>
+        <span class="ms-3">Price: <span id="livePrice">-</span></span>
+        <span class="ms-3 text-danger" id="livePriceError"></span>
+    </div>
+    <div class="row mb-3">
+        <div class="col-md-6">
+            <div class="card mb-3">
+                <div class="card-header bg-primary text-white">Order Flow Over Time</div>
+                <div class="card-body"><canvas id="flowChart" height="60"></canvas></div>
+            </div>
+        </div>
+        <div class="col-md-6">
+    
+            <div class="card mb-3">
+                <div class="card-header bg-warning text-dark">Order Activity by Hour</div>
+                <div class="card-body"><canvas id="hourBarChart" height="60"></canvas></div>
+            </div>
+        </div>
+    </div>
+    <div class="card mb-3">
+        <div class="card-header bg-secondary text-white">
+            <form class="row g-2 align-items-center" id="filter-form" onsubmit="return false;">
+                <div class="col-auto">
+                    <label for="msgTypeFilter" class="form-label mb-0">Type</label>
+                    <select id="msgTypeFilter" class="form-select">
+                        <option value="">All</option>
+                        <option value="D">New</option>
+                        <option value="F">Cancel</option>
+                        <option value="G">Replace</option>
+                        <option value="8">ExecReport</option>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <label for="symbolFilter" class="form-label mb-0">Symbol</label>
+                    <input type="text" id="symbolFilter" class="form-control" placeholder="e.g. GOOG">
+                </div>
+                <div class="col-auto">
+                    <label for="searchFilter" class="form-label mb-0">Search</label>
+                    <input type="text" id="searchFilter" class="form-control" placeholder="Any text">
+                </div>
+            </form>
+        </div>
+    </div>
+    <div class="mb-2">
+        <span class="badge bg-danger">Rejected/Error</span>
+        <span class="badge bg-warning text-dark">Warning/Missing Fields</span>
+        <span class="badge bg-info text-dark">New</span>
+        <span class="badge bg-success">Replace</span>
+        <span class="badge bg-warning">Cancel</span>
+        <span class="badge bg-danger">ExecReport</span>
+    </div>
+    <div class="card mb-3 shadow rounded-4">
+        <div class="card-header bg-dark text-white rounded-top-4 sticky-top" style="z-index:2;">
+            Recent FIX Messages
+        </div>
+        <div class="table-responsive rounded-bottom-4">
+            <table class="table table-striped table-hover mb-0 align-middle" id="msg-table" style="border-radius: 0 0 1rem 1rem; overflow: hidden;">
+                <thead class="table-dark sticky-top" style="z-index:1;">
+                <tr>
+                    {% if messages and messages[0] %}
+                        {% for k in messages[0].keys() %}
+                            <th class="{% if k in ['MsgType','Symbol','Price','OrdStatus','ExecType'] %}table-primary fw-bold{% endif %}" style="white-space:nowrap;">{{ k }}</th>
+                        {% endfor %}
+                    {% else %}
+                        <th>No messages found</th>
+                    {% endif %}
+                </tr>
+                </thead>
+                <tbody>
+                {% for msg in messages %}
+                    <tr class="msg-row msg-{{ msg['MsgType'] if 'MsgType' in msg else '' }}" data-row-idx="{{ loop.index0 }}" style="cursor:pointer;">
+                        {% for k, v in msg.items() %}
+                            <td style="max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;" title="{{ v }}">
+                                {% if k == 'MsgType' %}
+                                    {% if v == 'D' %}<span class="badge bg-info"><i class="bi bi-plus-circle"></i> New</span>{% endif %}
+                                    {% if v == 'F' %}<span class="badge bg-warning text-dark"><i class="bi bi-x-circle"></i> Cancel</span>{% endif %}
+                                    {% if v == 'G' %}<span class="badge bg-success"><i class="bi bi-arrow-repeat"></i> Replace</span>{% endif %}
+                                    {% if v == '8' %}<span class="badge bg-danger"><i class="bi bi-flag"></i> ExecReport</span>{% endif %}
+                                    {% if v not in ['D','F','G','8'] %}{{ v }}{% endif %}
+                                {% elif k in ['OrdStatus','ExecType'] %}
+                                    {% if v == '0' %}<span class="badge bg-info">New</span>{% endif %}
+                                    {% if v == '1' %}<span class="badge bg-primary">Part Fill</span>{% endif %}
+                                    {% if v == '2' %}<span class="badge bg-success">Filled</span>{% endif %}
+                                    {% if v == '4' %}<span class="badge bg-warning text-dark">Canceled</span>{% endif %}
+                                    {% if v == '5' %}<span class="badge bg-success">Replaced</span>{% endif %}
+                                    {% if v == '8' %}<span class="badge bg-danger">Rejected</span>{% endif %}
+                                    {% if v not in ['0','1','2','4','5','8'] %}{{ v }}{% endif %}
+                                {% else %}
+                                    {{ v }}
+                                {% endif %}
+                            </td>
+                        {% endfor %}
+                    </tr>
+                    <tr class="collapse detail-row" id="detail-{{ loop.index0 }}">
+                        <td colspan="{{ msg|length }}">
+                            <div class="p-2">
+                                <table class="table table-sm table-bordered mb-0">
+                                    <tbody>
+                                    {% for k, v in msg.items() %}
+                                        <tr><th class="w-25">{{ k }}</th><td>{{ v }}</td></tr>
+                                    {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="d-flex justify-content-center my-2" id="paginationBar">
+        <button class="btn btn-outline-secondary btn-sm me-2" id="prevPage">Previous</button>
+        <span id="pageInfo" class="align-self-center"></span>
+        <button class="btn btn-outline-secondary btn-sm ms-2" id="nextPage">Next</button>
+    </div>
+</div>
+
+<div class="modal fade" id="detailModal" tabindex="-1" aria-labelledby="detailModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="detailModalLabel">FIX Message Details</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <h6>Tag-Value Pairs</h6>
+        <table class="table table-bordered" id="detailTable"></table>
+        <h6>Raw FIX Message</h6>
+        <pre class="raw" id="detailRaw" style="max-height:200px; overflow:auto;"></pre>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="toast-container"></div>
+<script>
+    let allMessages = [];
+    let currentPage = 1;
+    const pageSize = 10;
+    window.currentPageData = [];
+    // Initial load
+    document.addEventListener('DOMContentLoaded', function() {
+        // Parse table into allMessages
+        const table = document.getElementById('msg-table').getElementsByTagName('tbody')[0];
+        for (let row of table.rows) {
+            let msg = {};
+            let headers = Array.from(document.querySelectorAll('#msg-table thead th')).map(th => th.textContent);
+            Array.from(row.cells).forEach((cell, i) => { msg[headers[i]] = cell.textContent; });
+            allMessages.push(msg);
+        }
+        filterAndRender();
+        updateLivePrice(); // Initial call
+    });
+    // Chart.js setup
+    // --- Order Volume Over Time (Bar Chart) ---
+    const orderVolumeCtx = document.getElementById('orderVolumeChart').getContext('2d');
+    const orderVolumeChart = new Chart(orderVolumeCtx, {
+        type: 'bar',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Order Volume',
+                data: [],
+                backgroundColor: '#2196f3',
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            animation: { duration: 800, easing: 'easeOutQuart' },
+            scales: { y: { beginAtZero: true, precision: 0 } }
+        }
+    });
+    function updateOrderVolumeChart(filtered) {
+        // Group by date (YYYY-MM-DD)
+        const counts = {};
+        filtered.forEach(msg => {
+            if (msg.SendingTime) {
+                let date = msg.SendingTime.slice(0, 8); // e.g., 20250718
+                counts[date] = (counts[date] || 0) + 1;
+            }
+        });
+        const sortedKeys = Object.keys(counts).sort();
+        orderVolumeChart.data.labels = sortedKeys;
+        orderVolumeChart.data.datasets[0].data = sortedKeys.map(k => counts[k]);
+        orderVolumeChart.update();
+    }
+
+    // --- Top Symbols by Orders (Bar Chart) ---
+    const topSymbolsCtx = document.getElementById('topSymbolsBar').getContext('2d');
+    const topSymbolsBar = new Chart(topSymbolsCtx, {
+        type: 'bar',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Orders',
+                data: [],
+                backgroundColor: '#007bff',
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            animation: { duration: 800, easing: 'easeOutQuart' },
+            scales: { y: { beginAtZero: true, precision: 0 } }
+        }
+    });
+    function updateTopSymbolsBar(filtered) {
+        const counts = {};
+        filtered.forEach(msg => {
+            if (msg.Symbol) counts[msg.Symbol] = (counts[msg.Symbol] || 0) + 1;
+        });
+        // Sort by count descending, take top 10
+        const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 10);
+        topSymbolsBar.data.labels = sorted.map(([sym]) => sym);
+        topSymbolsBar.data.datasets[0].data = sorted.map(([_, count]) => count);
+        topSymbolsBar.update();
+    }
+
+    // Order flow line chart setup
+    const flowCtx = document.getElementById('flowChart').getContext('2d');
+    const flowChart = new Chart(flowCtx, {
+        type: 'line',
+        data: {
+            labels: [],
+            datasets: [{
+                label: 'Messages per Minute',
+                data: [],
+                fill: false,
+                borderColor: '#007bff',
+                tension: 0.2
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            animation: { duration: 800, easing: 'easeOutQuart' },
+            scales: { y: { beginAtZero: true, precision: 0 } }
+        }
+    });
+    function updateFlowChart(filtered) {
+        // Group by minute (YYYYMMDD-HH:MM)
+        const counts = {};
+        filtered.forEach(msg => {
+            if (msg.SendingTime) {
+                let min = msg.SendingTime.slice(0, 13); // e.g., 20250718-14:03
+                counts[min] = (counts[min] || 0) + 1;
+            }
+        });
+        const sortedKeys = Object.keys(counts).sort();
+        flowChart.data.labels = sortedKeys;
+        flowChart.data.datasets[0].data = sortedKeys.map(k => counts[k]);
+        flowChart.update();
+    }
+    // Bar chart for order activity by hour
+    const hourCtx = document.getElementById('hourBarChart').getContext('2d');
+    const hourBarChart = new Chart(hourCtx, {
+        type: 'bar',
+        data: {
+            labels: Array.from({length: 24}, (_, i) => i + ':00'),
+            datasets: [{
+                label: 'Messages',
+                data: Array(24).fill(0),
+                backgroundColor: '#ffc107',
+                borderColor: '#ff9800',
+                borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { display: false } },
+            animation: { duration: 800, easing: 'easeOutQuart' },
+            scales: { y: { beginAtZero: true, precision: 0 } }
+        }
+    });
+    function updateHourBarChart(filtered) {
+        const counts = Array(24).fill(0);
+        filtered.forEach(msg => {
+            if (msg.SendingTime && msg.SendingTime.length >= 13) {
+                let hour = parseInt(msg.SendingTime.slice(9, 11));
+                if (!isNaN(hour) && hour >= 0 && hour < 24) counts[hour]++;
+            }
+        });
+        hourBarChart.data.datasets[0].data = counts;
+        hourBarChart.update();
+    }
+    // Socket.IO for live updates
+    const socket = io();
+    let priceUpdateTimeout;
+    function updateLivePrice() {
+        const symbol = document.getElementById('symbolFilter').value.trim().toUpperCase() || (allMessages[0] && allMessages[0].Symbol) || '';
+        document.getElementById('liveSymbol').textContent = symbol || '-';
+        document.getElementById('livePrice').textContent = '...';
+        document.getElementById('livePriceError').textContent = '';
+        if (!symbol) {
+            document.getElementById('livePrice').textContent = '-';
+            return;
+        }
+        
+        // Clear any pending timeout
+        if (priceUpdateTimeout) {
+            clearTimeout(priceUpdateTimeout);
+        }
+        
+        // Debounce the API call
+        priceUpdateTimeout = setTimeout(() => {
+            fetch(`/api/price?symbol=${encodeURIComponent(symbol)}`)
+                .then(r => r.json())
+                .then(data => {
+                    if (data.price !== undefined) {
+                        document.getElementById('livePrice').textContent = data.price;
+                        document.getElementById('livePriceError').textContent = ''; // Clear any previous error
+                    } else {
+                        document.getElementById('livePrice').textContent = '-';
+                        document.getElementById('livePriceError').textContent = data.error || 'Not found';
+                    }
+                })
+                .catch(e => {
+                    document.getElementById('livePrice').textContent = '-';
+                    document.getElementById('livePriceError').textContent = 'Error fetching price';
+                });
+        }, 300); // Wait 300ms after user stops typing
+    }
+    // Also update on new message
+    const origSocketOn = socket.on;
+    socket.on = function(event, fn) {
+        if (event === 'new_message') {
+            origSocketOn.call(socket, event, function(msg) {
+                fn(msg);
+                updateLivePrice();
+            });
+        } else {
+            origSocketOn.call(socket, event, fn);
+        }
+    };
+    // Filtering logic
+    document.getElementById('msgTypeFilter').addEventListener('change', function() {
+        currentPage = 1;
+        filterAndRender();
+    });
+    document.getElementById('symbolFilter').addEventListener('input', function() {
+        currentPage = 1;
+        filterAndRender();
+        updateLivePrice(); // Update price when symbol changes
+    });
+    document.getElementById('searchFilter').addEventListener('input', function() {
+        currentPage = 1;
+        filterAndRender();
+    });
+    function filterAndRender(animateNew) {
+        const type = document.getElementById('msgTypeFilter').value;
+        const symbol = document.getElementById('symbolFilter').value.trim().toUpperCase();
+        const search = document.getElementById('searchFilter').value.trim().toLowerCase();
+        const table = document.getElementById('msg-table').getElementsByTagName('tbody')[0];
+        table.innerHTML = '';
+        let filtered = allMessages.filter(msg => {
+            let match = true;
+            if (type && msg.MsgType !== type) match = false;
+            if (symbol && (!msg.Symbol || msg.Symbol.toUpperCase() !== symbol)) match = false;
+            if (search && !Object.values(msg).some(v => v.toLowerCase().includes(search))) match = false;
+            return match;
+        });
+        // Pagination
+        const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+        if (currentPage > totalPages) currentPage = totalPages;
+        const startIdx = (currentPage - 1) * pageSize;
+        const endIdx = startIdx + pageSize;
+        const pageData = filtered.slice(startIdx, endIdx);
+        window.currentPageData = pageData;
+        // Render rows
+        if (pageData.length === 0) {
+            let row = document.createElement('tr');
+            let cell = document.createElement('td');
+            cell.colSpan = 99;
+            cell.textContent = 'No messages found';
+            row.appendChild(cell);
+            table.appendChild(row);
+        } else {
+            pageData.forEach((msg, idx) => {
+                let row = document.createElement('tr');
+                row.className = 'msg-row msg-' + (msg.MsgType || '');
+                row.setAttribute('data-row-idx', idx);
+                // Highlight errors/warnings
+                if ((msg.OrdStatus === '8' || msg.ExecType === '8')) {
+                    row.classList.add('table-danger');
+                } else if (!msg.MsgType || !msg.Symbol || !msg.SendingTime) {
+                    row.classList.add('table-warning');
+                }
+                if (animateNew && idx === 0) row.classList.add('fade-in-row');
+                Object.entries(msg).forEach(([k, v]) => {
+                    let cell = document.createElement('td');
+                    cell.style.maxWidth = '180px';
+                    cell.style.overflow = 'hidden';
+                    cell.style.textOverflow = 'ellipsis';
+                    cell.style.whiteSpace = 'nowrap';
+                    cell.title = v;
+                    // Custom rendering for MsgType and OrdStatus/ExecType
+                    if (k === 'MsgType') {
+                        if (v === 'D') cell.innerHTML = '<span class="badge bg-info"><i class="bi bi-plus-circle"></i> New</span>';
+                        else if (v === 'F') cell.innerHTML = '<span class="badge bg-warning text-dark"><i class="bi bi-x-circle"></i> Cancel</span>';
+                        else if (v === 'G') cell.innerHTML = '<span class="badge bg-success"><i class="bi bi-arrow-repeat"></i> Replace</span>';
+                        else if (v === '8') cell.innerHTML = '<span class="badge bg-danger"><i class="bi bi-flag"></i> ExecReport</span>';
+                        else cell.textContent = v;
+                    } else if (k === 'OrdStatus' || k === 'ExecType') {
+                        if (v === '0') cell.innerHTML = '<span class="badge bg-info">New</span>';
+                        else if (v === '1') cell.innerHTML = '<span class="badge bg-primary">Part Fill</span>';
+                        else if (v === '2') cell.innerHTML = '<span class="badge bg-success">Filled</span>';
+                        else if (v === '4') cell.innerHTML = '<span class="badge bg-warning text-dark">Canceled</span>';
+                        else if (v === '5') cell.innerHTML = '<span class="badge bg-success">Replaced</span>';
+                        else if (v === '8') cell.innerHTML = '<span class="badge bg-danger">Rejected</span>';
+                        else cell.textContent = v;
+                    } else {
+                        cell.textContent = v;
+                    }
+                    row.appendChild(cell);
+                });
+                // Only attach collapse logic, not modal, to main row
+                row.addEventListener('click', function(e) {
+                    // Only open modal if not clicking on a detail row or its children
+                    if (e.target.closest('.detail-row')) return;
+                    // Collapsible row logic
+                    const idx = row.getAttribute('data-row-idx');
+                    document.querySelectorAll('.detail-row').forEach(function(d) { if (d.id !== 'detail-' + idx) d.classList.remove('show'); });
+                    const detailRow = document.getElementById('detail-' + idx);
+                    if (detailRow) detailRow.classList.toggle('show');
+                });
+                table.appendChild(row);
+                // Collapsible detail row
+                let detailRow = document.createElement('tr');
+                detailRow.className = 'collapse detail-row';
+                detailRow.id = 'detail-' + idx;
+                let detailCell = document.createElement('td');
+                detailCell.colSpan = Object.keys(msg).length;
+                detailCell.innerHTML = `<div class="p-2"><table class="table table-sm table-bordered mb-0"><tbody>${Object.entries(msg).map(([k, v]) => `<tr><th class='w-25'>${k}</th><td>${v}</td></tr>`).join('')}</tbody></table><div class='text-end mt-2'><button class='btn btn-outline-primary btn-sm' data-modal-idx='${idx}'>Open in Modal</button></div></div>`;
+                detailRow.appendChild(detailCell);
+                table.appendChild(detailRow);
+            });
+        }
+        // Update pagination bar
+        document.getElementById('pageInfo').textContent = `Page ${currentPage} of ${totalPages}`;
+        document.getElementById('prevPage').disabled = currentPage === 1;
+        document.getElementById('nextPage').disabled = currentPage === totalPages;
+        updateOrderVolumeChart(filtered);
+        updateTopSymbolsBar(filtered);
+        updateFlowChart(filtered);
+        updateHourBarChart(filtered);
+        // Attach modal open handler to modal buttons (use currentPageData)
+        document.querySelectorAll('button[data-modal-idx]').forEach(btn => {
+            btn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                const idx = parseInt(btn.getAttribute('data-modal-idx'));
+                showDetailModal(window.currentPageData[idx]);
+            });
+        });
+    }
+    document.getElementById('prevPage').addEventListener('click', function() {
+        if (currentPage > 1) { currentPage--; filterAndRender(); }
+    });
+    document.getElementById('nextPage').addEventListener('click', function() {
+        // totalPages is recalculated in filterAndRender, so we need to get it again
+        const totalPages = Math.max(1, Math.ceil((allMessages.filter(msg => {
+            let match = true;
+            const type = document.getElementById('msgTypeFilter').value;
+            const symbol = document.getElementById('symbolFilter').value.trim().toUpperCase();
+            const search = document.getElementById('searchFilter').value.trim().toLowerCase();
+            if (type && msg.MsgType !== type) match = false;
+            if (symbol && (!msg.Symbol || msg.Symbol.toUpperCase() !== symbol)) match = false;
+            if (search && !Object.values(msg).some(v => v.toLowerCase().includes(search))) match = false;
+            return match;
+        })).length / pageSize));
+        if (currentPage < totalPages) { currentPage++; filterAndRender(); }
+    });
+    function showToast(text) {
+        const container = document.getElementById('toast-container');
+        let toast = document.createElement('div');
+        toast.className = 'toast toast-animate align-items-center text-bg-primary border-0 show';
+        toast.role = 'alert';
+        toast.innerHTML = `<div class=\"d-flex\"><div class=\"toast-body\">${text}</div><button type=\"button\" class=\"btn-close btn-close-white me-2 m-auto\" data-bs-dismiss=\"toast\"></button></div>`;
+        container.appendChild(toast);
+        setTimeout(() => { toast.remove(); }, 3000);
+    }
+    // Modal logic
+    function showDetailModal(msg) {
+        // Tag-Value Table
+        let table = document.getElementById('detailTable');
+        table.innerHTML = '';
+        for (let k in msg) {
+            let row = document.createElement('tr');
+            let tagCell = document.createElement('td');
+            tagCell.textContent = k;
+            let valCell = document.createElement('td');
+            valCell.textContent = msg[k];
+            row.appendChild(tagCell);
+            row.appendChild(valCell);
+            table.appendChild(row);
+        }
+        // Raw (reconstruct as best effort)
+        let raw = Object.entries(msg).map(([k, v]) => `${k}=${v}`).join('|') + '|';
+        document.getElementById('detailRaw').textContent = raw;
+        // Show modal
+        let modal = new bootstrap.Modal(document.getElementById('detailModal'));
+        modal.show();
+    }
+    // Helper to open modal from button in detail row
+    window.showDetailModalFromRow = function(msg) {
+        showDetailModal(msg);
+    }
+    document.getElementById('exportBtn').addEventListener('click', function() {
+        const type = document.getElementById('msgTypeFilter').value;
+        const symbol = document.getElementById('symbolFilter').value.trim();
+        const search = document.getElementById('searchFilter').value.trim();
+        let url = `/export?type=${encodeURIComponent(type)}&symbol=${encodeURIComponent(symbol)}&search=${encodeURIComponent(search)}`;
+        window.open(url, '_blank');
+    });
+</script>
+<script>
+function setTheme(mode) {
+    if (mode === 'dark') {
+        document.body.classList.add('dark-mode');
+        const btn = document.getElementById('themeToggle');
+        if (btn) btn.textContent = '☀️';
+        localStorage.setItem('theme', 'dark');
+    } else {
+        document.body.classList.remove('dark-mode');
+        const btn = document.getElementById('themeToggle');
+        if (btn) btn.textContent = '🌙';
+        localStorage.setItem('theme', 'light');
+    }
+}
+document.addEventListener('DOMContentLoaded', function() {
+    setTheme(localStorage.getItem('theme') || 'light');
+    const btn = document.getElementById('themeToggle');
+    if (btn) {
+        btn.addEventListener('click', function() {
+            if (document.body.classList.contains('dark-mode')) {
+                setTheme('light');
+            } else {
+                setTheme('dark');
+            }
+        });
+    }
+});
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html> 
