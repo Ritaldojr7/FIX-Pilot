@@ -71,6 +71,12 @@ Thumbs.db
 # Docker
 .dockerignore
 
+# Private keys and sensitive files
+*.pem
+*.key
+*.p12
+*.pfx
+
 # Temporary files
 *.tmp
 *.temp
