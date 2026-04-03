@@ -305,4 +305,8 @@ aws ecs describe-services --cluster fix-pilot-cluster --services fix-pilot-servi
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the LICENSE file for details. 
+   GNU GENERAL PUBLIC LICENSE (Version 3, 29 June 2007)
+
+ Copyright (C) 2007 Free Software Foundation, Inc. <https://fsf.org/>
+ Everyone is permitted to copy and distribute verbatim copies
+ of this license document, but changing it is not allowed.
